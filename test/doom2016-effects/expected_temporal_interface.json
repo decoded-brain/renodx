@@ -1,0 +1,91 @@
+{
+  "target_build": {
+    "steam_build_id": 13954591,
+    "executable_sha256": "3D8B4393649F80BDAE85C19AE2C985C45EC9AC54F74AB04A18816E30EAD63C21"
+  },
+  "temporal": {
+    "crc32": "0x09C364F3",
+    "sha256": "84A0B8469BA8D3CFF43111468B39083881249D6E788C1EE673C9A31F1EFCDBC1",
+    "byte_size": 33792,
+    "validator_expected_valid": false,
+    "known_validator_error": "Operand 6 of ImageGather requires one of these capabilities: ImageGatherExtended",
+    "stage": "frag",
+    "entry_point": "main",
+    "vertex_crc32": "0x121000CC",
+    "vertex_byte_size": 816,
+    "ubos": [
+      {
+        "binding": 0,
+        "name": "freqHigh_fragmentUniforms_ubo",
+        "block_size": 224,
+        "members": {
+          "texsize": 0,
+          "prevviewprojectionmatrixw": 16,
+          "prevviewprojectionmatrixx": 32,
+          "prevviewprojectionmatrixy": 48,
+          "renderpositiontoviewtexture": 64,
+          "downsampletype": 80,
+          "filterweights0": 96,
+          "filterweights1": 112,
+          "filterweights3": 128,
+          "filterweights4": 144,
+          "filterweights2": 160,
+          "filterweights5": 176,
+          "prevtexsize": 192,
+          "motionblurparms": 208
+        }
+      },
+      {
+        "binding": 1,
+        "name": "freqLow_fragmentUniforms_ubo",
+        "block_size": 112,
+        "members": {
+          "projectionmatrixz": 0,
+          "frustumvectl": 16,
+          "frustumvectr": 32,
+          "resolutionscale": 48,
+          "frustumvecbl": 64,
+          "frustumvecbr": 80,
+          "globalvieworigin": 96
+        }
+      }
+    ],
+    "textures": [
+      {"binding": 2, "name": "samp_tex4", "semantic": "depth", "format": "d24_unorm_s8_uint"},
+      {"binding": 3, "name": "samp_tex2", "semantic": "object_motion", "format": "r16g16_float"},
+      {"binding": 4, "name": "samp_tex0", "semantic": "current_color", "format": "r11g11b10_float"},
+      {"binding": 5, "name": "samp_tex3", "semantic": "transparency_color", "format": "r11g11b10_float"},
+      {"binding": 6, "name": "samp_tex1", "semantic": "history_color", "format": "r11g11b10_float"}
+    ],
+    "outputs": [
+      {"location": 0, "semantic": "temporal_color", "format": "r11g11b10_float"},
+      {"location": 1, "semantic": "motion_length_depth_auxiliary", "format": "r16g16_float"}
+    ],
+    "extent": [3440, 1440]
+  },
+  "first_consumer": {
+    "crc32": "0x2AB648CD",
+    "sha256": "82292CB277656249D1081613B3870E029371B5627709BE3C62218CD5FF6E3485",
+    "byte_size": 27512,
+    "validator_expected_valid": true,
+    "stage": "frag",
+    "entry_point": "main",
+    "ubos": [
+      {"binding": 0, "name": "freqHigh_fragmentUniforms_ubo", "block_size": 48}
+    ],
+    "textures": [
+      {"binding": 1, "name": "samp_tex2", "semantic": "max_velocity", "format": "r16g16_float"},
+      {"binding": 2, "name": "samp_tex0", "semantic": "temporal_color", "format": "r11g11b10_float"},
+      {"binding": 3, "name": "samp_tex1", "semantic": "motion_length_depth_auxiliary", "format": "r16g16_float"}
+    ],
+    "outputs": [
+      {"location": 0, "format": "r11g11b10_float"}
+    ],
+    "routing": {
+      "temporal_color_output_location": 0,
+      "consumer_color_binding": 2,
+      "temporal_auxiliary_output_location": 1,
+      "consumer_auxiliary_binding": 3
+    }
+  }
+}

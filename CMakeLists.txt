@@ -335,6 +335,12 @@ function(build_shader_target ADDON ADDON_PATH)
     if(SHADER_SLANG_NDEBUG_FLAG)
       set(SHADER_FLAGS ${SHADER_FLAGS} ${SHADER_SLANG_NDEBUG_FLAG})
     endif()
+    unset(SLANG_SPIRV_TARGET_FLAGS)
+    if(ADDON MATCHES "^doom2016($|-)")
+      # The inspected DOOM build creates a Vulkan 1.1 device, whose shader
+      # environment accepts at most SPIR-V 1.3. Slang otherwise emits 1.5.
+      set(SLANG_SPIRV_TARGET_FLAGS -profile glsl_450+spirv_1_3)
+    endif()
 
     if(SHADER_TARGET AND (SHADER_HASH OR SHADER_NAME))
       if(SHADER_TARGET STREQUAL "frag" OR SHADER_TARGET STREQUAL "vert" OR SHADER_TARGET STREQUAL "comp")
@@ -347,13 +353,13 @@ function(build_shader_target ADDON ADDON_PATH)
           set(SHADER_STAGE "compute")
         endif()
         set(SPIRV_COMPILE_COMMAND
-          ${SHADER_COMPILER} ${FILE} -stage ${SHADER_STAGE} ${SHADER_FLAGS} -target spirv -o ${EMBED_FOLDER}/${SHADER_HASH}.spv)
+          ${SHADER_COMPILER} ${FILE} -stage ${SHADER_STAGE} ${SHADER_FLAGS} -target spirv ${SLANG_SPIRV_TARGET_FLAGS} -o ${EMBED_FOLDER}/${SHADER_HASH}.spv)
 
         if(SHADER_HASH)
           add_stage_spirv_shader(${SHADER_HASH})
         else()
           set(SPIRV_COMPILE_COMMAND
-            ${SHADER_COMPILER} ${FILE} -stage ${SHADER_STAGE} ${SHADER_FLAGS} -target spirv -o ${EMBED_FOLDER}/${SHADER_NAME}.spv)
+            ${SHADER_COMPILER} ${FILE} -stage ${SHADER_STAGE} ${SHADER_FLAGS} -target spirv ${SLANG_SPIRV_TARGET_FLAGS} -o ${EMBED_FOLDER}/${SHADER_NAME}.spv)
           add_stage_spirv_shader(${SHADER_NAME})
         endif()
       else()
@@ -695,7 +701,9 @@ file(GLOB ADDON_FILES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/**/**/ad
 foreach(FILE ${ADDON_FILES})
   cmake_path(GET FILE PARENT_PATH ADDON_PATH)
   cmake_path(GET ADDON_PATH FILENAME ADDON) # treat as filename
-  if(ADDON MATCHES "^detroitbecomehuman" AND NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
+  if((ADDON MATCHES "^detroitbecomehuman($|-)"
+      OR ADDON MATCHES "^doom2016($|-)")
+     AND NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
     message(STATUS "Skipping ${ADDON}: 64-bit only")
     continue()
   endif()
@@ -705,6 +713,10 @@ foreach(FILE ${ADDON_FILES})
   set(ADDON_SHADER_PATH ${ADDON_PATH})
   if(ADDON STREQUAL "detroitbecomehuman")
     set(ADDON_SHADER_PATH ${ADDON_PATH}/hdr)
+  elseif(ADDON STREQUAL "doom2016-effects")
+    # Keep the addon-owned temporal/replacement embed root independent from
+    # the private DLSS adapter root built in its nested CMakeLists.txt.
+    set(ADDON_SHADER_PATH ${ADDON_PATH}/temporal)
   endif()
   build_shader_target(${ADDON} ${ADDON_SHADER_PATH})
   generate_resource_rc(${ADDON})
@@ -719,6 +731,13 @@ foreach(FILE ${ADDON_FILES})
   target_include_directories(${ADDON} SYSTEM PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/external/DLSS/include)
   target_include_directories(${ADDON} SYSTEM PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/external/reshade)
   target_include_directories(${ADDON} PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/${ADDON}.include)
+  if(ADDON STREQUAL "doom2016")
+    find_package(Vulkan REQUIRED)
+    target_link_libraries(${ADDON} PRIVATE Vulkan::Vulkan)
+  elseif(ADDON STREQUAL "doom2016-effects")
+    find_package(Vulkan REQUIRED)
+    target_link_libraries(${ADDON} PRIVATE Vulkan::Vulkan bcrypt)
+  endif()
   #target_compile_definitions(${ADDON} PRIVATE _UNICODE)
   set_target_properties(${ADDON}
     PROPERTIES
@@ -727,12 +746,21 @@ foreach(FILE ${ADDON_FILES})
   )
 endforeach()
 
-if(RENODX_BUILD_TESTS AND TARGET detroitbecomehuman-shaders)
-  add_dependencies(renodx_test_suites detroitbecomehuman-shaders)
+if(RENODX_BUILD_TESTS)
+  foreach(RENODX_TEST_SHADER_MOD IN ITEMS detroitbecomehuman doom2016)
+    if(TARGET ${RENODX_TEST_SHADER_MOD}-shaders)
+      add_dependencies(
+        renodx_test_suites
+        ${RENODX_TEST_SHADER_MOD}-shaders)
+    endif()
+  endforeach()
 endif()
 
 if(WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 8)
   add_subdirectory(src/games/detroitbecomehuman-effects/dlss)
+  if(TARGET doom2016-effects)
+    add_subdirectory(src/games/doom2016-effects/dlss)
+  endif()
 endif()
 
 set(CPACK_PROJECT_NAME ${PROJECT_NAME})

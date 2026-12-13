@@ -1,0 +1,46 @@
+/*
+ * SPDX-License-Identifier: MIT
+ */
+
+#include "adapter_shaders.hpp"
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+
+#include "embed/doom2016_dlaa_prepare_color_motion.h"
+
+namespace renodx::games::doom2016::effects::dlss::adapter_shaders {
+namespace {
+
+template <std::size_t Size>
+consteval auto ToSpirvWords(const std::uint8_t (&bytes)[Size]) {
+  static_assert(Size != 0u);
+  static_assert(Size % sizeof(std::uint32_t) == 0u);
+
+  std::array<std::uint32_t, Size / sizeof(std::uint32_t)> words = {};
+  for (std::size_t index = 0u; index < words.size(); ++index) {
+    const auto byte_index = index * sizeof(std::uint32_t);
+    words[index] = static_cast<std::uint32_t>(bytes[byte_index])
+                   | (static_cast<std::uint32_t>(bytes[byte_index + 1u])
+                      << 8u)
+                   | (static_cast<std::uint32_t>(bytes[byte_index + 2u])
+                      << 16u)
+                   | (static_cast<std::uint32_t>(bytes[byte_index + 3u])
+                      << 24u);
+  }
+  return words;
+}
+
+alignas(std::uint32_t) constexpr auto kPrepareColorMotionSpirv =
+    ToSpirvWords(__doom2016_dlaa_prepare_color_motion_base);
+
+static_assert(kPrepareColorMotionSpirv.front() == UINT32_C(0x07230203));
+
+}  // namespace
+
+std::span<const std::uint32_t> GetPrepareColorMotionSpirv() noexcept {
+  return kPrepareColorMotionSpirv;
+}
+
+}  // namespace renodx::games::doom2016::effects::dlss::adapter_shaders

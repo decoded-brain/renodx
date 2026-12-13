@@ -1,0 +1,40 @@
+{
+  "$schema": "https://cdn.jsdelivr.net/gh/clshortfuse/renodx/renodx-metadata-schema.json",
+  "id": "doom2016-effects",
+  "title": "DOOM (2016)",
+  "variant": "Steam Vulkan DLAA",
+  "summary": "Fail-closed NVIDIA DLAA integration for the supported Steam Vulkan build of DOOM (2016).",
+  "tags": [
+    "Effects",
+    "Vulkan"
+  ],
+  "status": "experimental",
+  "version": "0.1.0-dev.1",
+  "notes": [
+    "Supports Steam Build ID 13954591 only.",
+    "Supported DOOMx64vk.exe SHA-256: 3D8B4393649F80BDAE85C19AE2C985C45EC9AC54F74AB04A18816E30EAD63C21 (101529088 bytes).",
+    "Requires ReShade >=6.8.0 <6.9.0 Full Add-On, Vulkan x64, a supported NVIDIA GPU and the official nvngx_dlss.dll beside the addon.",
+    "Preset K works with the pinned DLSS 310.3 runtime. Presets L and M require official nvngx_dlss.dll 310.5.0 or newer; K/L/M switch live through a bounded cache of at most three NGX features and reset temporal history on every transition.",
+    "Optional sharpening is a game-local scene-linear RCAS pass after successful NGX evaluation; NVIDIA's deprecated built-in sharpening flag is not used and zero is an exact passthrough.",
+    "The first launch adds this addon to ADDON.LoadFromDllMain; restart once so NGX-required Vulkan extensions can be enabled before instance and device creation.",
+    "DOOM's complete native temporal pass always runs first, preserving its auxiliary RT1/history outputs as the per-frame fallback.",
+    "DLAA prepares private scene-color and motion resources, runs NGX Evaluate at native resolution, and commits only temporal color RT0 after a successful output-valid result.",
+    "This Effects addon owns temporal anti-aliasing only. It does not change RenoDX HDR tone mapping, grading, Peak/Game/UI nits, swapchain format, color space or HDR metadata.",
+    "GOG, OpenGL, Linux and Proton are not supported by this v1 target.",
+    "DLSS Super Resolution, dynamic resolution, Frame Generation and Streamline are not included."
+  ],
+  "deploy": {
+    "reshade_version_range": ">=6.8.0 <6.9.0",
+    "game_exe": "DOOMx64vk.exe",
+    "process_name": "DOOMx64vk.exe",
+    "api": "vulkan",
+    "steam_appid": 379720,
+    "architecture": [
+      "x64"
+    ],
+    "platform": "steam",
+    "detection": {
+      "probe_process_by_name": true
+    }
+  }
+}
