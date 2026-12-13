@@ -5,7 +5,9 @@
 
 #define ImTextureID ImU64
 
+#ifndef NDEBUG
 #define DEBUG_LEVEL_0
+#endif
 
 #include <chrono>
 #include <random>
@@ -18,25 +20,44 @@
 #include "../../mods/shader.hpp"
 #include "../../mods/swapchain.hpp"
 #include "../../utils/platform.hpp"
+#include "../../utils/resource.hpp"
 #include "../../utils/settings.hpp"
 #include "../../utils/swapchain.hpp"
 #include "./shared.h"
+#include "./utils/draw.hpp"
+#include "./utils/output.hpp"
 
 namespace {
 
+// PQ intermediates fit UNORM; preserve native blend clamping at higher precision.
+const auto UNORM16_VIEW_UPGRADES = []() {
+  auto views = renodx::utils::resource::VIEW_UPGRADES_RGBA16F;
+  for (auto& [key, format] : views) {
+    if (format == reshade::api::format::r16g16b16a16_float) {
+      format = reshade::api::format::r16g16b16a16_unorm;
+    }
+  }
+  return views;
+}();
+
+#define OutputTextureShaderEntry(crc32) \
+  {crc32, custom::passes::output::CreateCustomShader(crc32, __##crc32)}
+
 renodx::mods::shader::CustomShaders custom_shaders = {
     // Outputs
-    CustomShaderEntry(0xC6FBD9A4),
-    CustomShaderEntry(0x3B3FC437),
-    CustomShaderEntry(0xAB7215D2),
-    CustomShaderEntry(0xD1C5DCB9),
+    OutputTextureShaderEntry(0xC6FBD9A4),
+    OutputTextureShaderEntry(0x3B3FC437),
+    OutputTextureShaderEntry(0xAB7215D2),
+    OutputTextureShaderEntry(0xD1C5DCB9),
+
+    // Separate the final scene from the UI before swapchain composition.
+    OutputTextureShaderEntry(0x0A4344AF),
 
     // DOF
-    CustomShaderEntry(0x0A4344AF),
-    CustomShaderEntry(0x1F60EC02),
-    CustomShaderEntry(0x1FA67B57),
-    CustomShaderEntry(0x5B62AA56),
-    CustomShaderEntry(0xA18A5613),
+    OutputTextureShaderEntry(0x1F60EC02),
+    OutputTextureShaderEntry(0x1FA67B57),
+    OutputTextureShaderEntry(0x5B62AA56),
+    OutputTextureShaderEntry(0xA18A5613),
 
     // UI
     CustomShaderEntry(0x7A973CE4),
@@ -73,8 +94,8 @@ renodx::utils::settings::Settings settings = {
         .label = "Tone Mapper",
         .section = "Tone Mapping",
         .tooltip = "Sets the tone mapper type",
-        .labels = {"Vanilla", "RenoDRT"},
-        .parse = [](float value) { return value > 0.f ? 3.f : 0.f; },
+        .labels = {"Vanilla", "RenoDRT", "PsychoV-17", "PsychoV-22", "PsychoV-30"},
+        .parse = [](float value) { return (value > 0.f ? value + 2.f : 0.f); },
     },
     new renodx::utils::settings::Setting{
         .key = "ToneMapPeakNits",
@@ -170,7 +191,7 @@ renodx::utils::settings::Settings settings = {
         .section = "Color Grading",
         .tooltip = "Adds or removes highlight color.",
         .max = 100.f,
-        .is_enabled = []() { return RENODX_TONE_MAP_TYPE != 0; },
+        .is_enabled = []() { return RENODX_TONE_MAP_TYPE == 3.f; },
         .parse = [](float value) { return value * 0.02f; },
         .is_visible = []() { return settings[0]->GetValue() >= 1.f; },
     },
@@ -182,7 +203,7 @@ renodx::utils::settings::Settings settings = {
         .section = "Color Grading",
         .tooltip = "Adds highlight desaturation due to overexposure.",
         .max = 100.f,
-        .is_enabled = []() { return RENODX_TONE_MAP_TYPE != 0; },
+        .is_enabled = []() { return RENODX_TONE_MAP_TYPE == 3.f; },
         .parse = [](float value) { return (value * 0.01f); },
         .is_visible = []() { return settings[0]->GetValue() >= 1.f; },
     },
@@ -194,10 +215,20 @@ renodx::utils::settings::Settings settings = {
         .section = "Color Grading",
         .tooltip = "Flare/Glare Compensation",
         .max = 100.f,
-        .is_enabled = []() { return RENODX_TONE_MAP_TYPE != 0; },
+        .is_enabled = []() { return RENODX_TONE_MAP_TYPE == 3.f; },
         .parse = [](float value) { return value * 0.01f; },
         .is_visible = []() { return settings[0]->GetValue() >= 1.f; },
     },
+    // new renodx::utils::settings::Setting{
+    //     .key = "SwapchainDebugSource",
+    //     .binding = &CUSTOM_SWAPCHAIN_DEBUG_SOURCE,
+    //     .value_type = renodx::utils::settings::SettingValueType::INTEGER,
+    //     .default_value = 0.f,
+    //     .can_reset = false,
+    //     .label = "Swapchain Source",
+    //     .section = "Debug",
+    //     .labels = {"Swapchain Clone", "Swapchain Scratch", "Additional 0"},
+    // },
     new renodx::utils::settings::Setting{
         .value_type = renodx::utils::settings::SettingValueType::BUTTON,
         .label = "HDR Den Discord",
@@ -262,19 +293,34 @@ renodx::utils::settings::Settings settings = {
         .label = "This build was compiled on " + build_date + " at " + build_time + ".",
         .section = "About",
     },
+    new renodx::utils::settings::Setting{
+        .key = "ColorGradeConeResponse",
+        .binding = &SPACEMARINE2_CONE_RESPONSE,
+        .default_value = 50.f,
+        .label = "Cone Response",
+        .section = "Tone Mapping",
+        .tooltip = "Controls the PsychoV cone response shaping.",
+        .min = 1.f,  // A zero exponent makes black evaluate pow(0, 0) in PsychoV-17.
+        .max = 100.f,
+        .is_enabled = []() { return RENODX_TONE_MAP_TYPE >= 4.f; },
+        .parse = [](float value) { return value * 0.02f; },
+    },
 };
 
 void OnPresetOff() {
-  renodx::utils::settings::UpdateSetting("toneMapType", 0.f);
-  renodx::utils::settings::UpdateSetting("toneMapPeakNits", 203.f);
-  renodx::utils::settings::UpdateSetting("toneMapGameNits", 203.f);
-  renodx::utils::settings::UpdateSetting("toneMapUINits", 203.f);
-  renodx::utils::settings::UpdateSetting("toneMapGammaCorrection", 0);
-  renodx::utils::settings::UpdateSetting("colorGradeExposure", 1.f);
-  renodx::utils::settings::UpdateSetting("colorGradeHighlights", 50.f);
-  renodx::utils::settings::UpdateSetting("colorGradeShadows", 50.f);
-  renodx::utils::settings::UpdateSetting("colorGradeContrast", 50.f);
-  renodx::utils::settings::UpdateSetting("colorGradeSaturation", 50.f);
+  renodx::utils::settings::UpdateSetting("ToneMapType", 0.f);
+  renodx::utils::settings::UpdateSetting("ToneMapPeakNits", 203.f);
+  renodx::utils::settings::UpdateSetting("ToneMapGameNits", 203.f);
+  renodx::utils::settings::UpdateSetting("ToneMapUINits", 203.f);
+  renodx::utils::settings::UpdateSetting("ColorGradeExposure", 1.f);
+  renodx::utils::settings::UpdateSetting("ColorGradeHighlights", 50.f);
+  renodx::utils::settings::UpdateSetting("ColorGradeShadows", 50.f);
+  renodx::utils::settings::UpdateSetting("ColorGradeContrast", 50.f);
+  renodx::utils::settings::UpdateSetting("ColorGradeSaturation", 50.f);
+  renodx::utils::settings::UpdateSetting("ColorGradeHighlightSaturation", 50.f);
+  renodx::utils::settings::UpdateSetting("ColorGradeBlowout", 0.f);
+  renodx::utils::settings::UpdateSetting("ColorGradeFlare", 0.f);
+  renodx::utils::settings::UpdateSetting("ColorGradeConeResponse", 50.f);
 }
 
 bool fired_on_init_swapchain = false;
@@ -331,20 +377,32 @@ BOOL APIENTRY DllMain(HMODULE h_module, DWORD fdw_reason, LPVOID lpv_reserved) {
       // renodx::mods::shader::manual_shader_scheduling = true;
       renodx::mods::shader::allow_multiple_push_constants = true;
       renodx::mods::swapchain::use_resource_cloning = true;
+    //   custom::draw::use_original_swapchain_as_shader_resource = true;
+      custom::draw::AddShaderResource(
+          custom::passes::output::GetOutputForProxy,
+          custom::passes::output::RestoreOutputUAVState);
+      renodx::mods::swapchain::swap_chain_proxy_format = reshade::api::format::r16g16b16a16_unorm;
 
-      renodx::mods::swapchain::swap_chain_upgrade_targets.push_back({.old_format = reshade::api::format::r8g8b8a8_typeless,
-                                                                     .new_format = reshade::api::format::r16g16b16a16_float,
-                                                                     .use_resource_view_cloning = true});
+      renodx::mods::swapchain::resource_upgrade_infos.push_back({
+          .old_format = reshade::api::format::r8g8b8a8_typeless,
+          .new_format = reshade::api::format::r16g16b16a16_unorm,
+          .use_resource_view_cloning = true,
+          .view_upgrades = UNORM16_VIEW_UPGRADES,
+      });
 
-      renodx::mods::swapchain::swap_chain_upgrade_targets.push_back({.old_format = reshade::api::format::r8g8b8a8_unorm,
-                                                                     .new_format = reshade::api::format::r16g16b16a16_float,
-                                                                     .use_resource_view_cloning = true});
+      renodx::mods::swapchain::resource_upgrade_infos.push_back({
+          .old_format = reshade::api::format::r8g8b8a8_unorm,
+          .new_format = reshade::api::format::r16g16b16a16_unorm,
+          .use_resource_view_cloning = true,
+          .view_upgrades = UNORM16_VIEW_UPGRADES,
+      });
 
-      renodx::mods::swapchain::swap_chain_upgrade_targets.push_back({
+      renodx::mods::swapchain::resource_upgrade_infos.push_back({
           .old_format = reshade::api::format::r10g10b10a2_unorm,
-          .new_format = reshade::api::format::r16g16b16a16_float,
+          .new_format = reshade::api::format::r16g16b16a16_unorm,
           .use_resource_view_cloning = true,
           .aspect_ratio = renodx::mods::swapchain::SwapChainUpgradeTarget::BACK_BUFFER,
+          .view_upgrades = UNORM16_VIEW_UPGRADES,
           .usage_include = reshade::api::resource_usage::render_target,
       });
 
@@ -362,6 +420,8 @@ BOOL APIENTRY DllMain(HMODULE h_module, DWORD fdw_reason, LPVOID lpv_reserved) {
 
   renodx::utils::settings::Use(fdw_reason, &settings, &OnPresetOff);
   renodx::mods::swapchain::Use(fdw_reason, &shader_injection);
+  custom::draw::Use(fdw_reason);
+  custom::passes::output::Use(fdw_reason);
   renodx::mods::shader::Use(fdw_reason, custom_shaders, &shader_injection);
 
   return TRUE;

@@ -90,7 +90,7 @@ OutputSignature main(
   float _131 = _72;
   float _132 = _73;
   if (_77) {
-    int _79 = int(79);
+    int _79 = int(CB_COMMON_041w);
     float _80 = float(_79);
     float _81 = (CB_COMMON_041w) - _80;
     float _82 = _81 * 2.0f;
