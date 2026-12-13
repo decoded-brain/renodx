@@ -63,3 +63,4 @@ if(CMAKE_SIZEOF_VOID_P EQUAL 8)
 endif()
 
 add_subdirectory(doom-eternal)
+add_subdirectory(dyinglight2)

@@ -1,12 +1,34 @@
 {
   "$schema": "https://cdn.jsdelivr.net/gh/clshortfuse/renodx/renodx-metadata-schema.json",
   "id": "dyinglight2",
-  "title": "Dying Light 2",
+  "title": "Dying Light 2 Stay Human",
   "maintainers": [
     "ShortFuse"
   ],
   "status": "beta",
+  "summary": "D3D12 RenoDX HDR10 support with scene-only Display-P3 color-volume controls for the tested Steam build.",
+  "tags": [
+    "HDR",
+    "HDR10",
+    "Wide Color Gamut",
+    "D3D12"
+  ],
   "deploy": {
-    "steam_appid": 534380
+    "reshade_version_range": ">=6.8.0 <6.9.0",
+    "reshade_preferred_name": "dxgi.dll",
+    "game_exe": "DyingLightGame_x64_rwdi.exe",
+    "process_name": "DyingLightGame_x64_rwdi.exe",
+    "api": "d3d12",
+    "hook": [
+      "dxgi.dll"
+    ],
+    "steam_appid": 534380,
+    "architecture": [
+      "x64"
+    ],
+    "platform": "steam",
+    "detection": {
+      "probe_process_by_name": true
+    }
   }
 }
