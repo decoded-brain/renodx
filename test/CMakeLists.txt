@@ -64,3 +64,5 @@ endif()
 
 add_subdirectory(doom-eternal)
 add_subdirectory(dyinglight2)
+add_subdirectory(thelastofuspart1_descriptor_tracker)
+add_subdirectory(ipc_server_shutdown)
