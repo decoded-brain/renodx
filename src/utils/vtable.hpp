@@ -73,6 +73,7 @@ static bool Hook(HMODULE module, const Hooks& hooks) {
     if (DetourTransactionCommit() != NO_ERROR) {
       log::e("vtable::Hook(Detour transaction commit failed.)");
       DetourTransactionAbort();
+      return false;
     }
   }
 

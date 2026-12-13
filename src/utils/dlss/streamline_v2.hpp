@@ -51,6 +51,8 @@ static bool streamline_bootstrap_init_in_progress = false;
 static bool streamline_runtime_initialized = false;
 using DLSSGSetOptionsOverrideCallback = void (*)(const sl::ViewportHandle& viewport, sl::DLSSGOptions& options);
 static DLSSGSetOptionsOverrideCallback override_dlssg_set_options = nullptr;
+using DLSSSetOptionsOverrideCallback = void (*)(const sl::ViewportHandle& viewport, sl::DLSSOptions& options);
+static DLSSSetOptionsOverrideCallback override_dlss_set_options = nullptr;
 
 static void ProcessDeferredStreamlineUpgrades();
 
@@ -790,8 +792,12 @@ SL_API sl::Result Hooked_slEvaluateFeature(sl::Feature feature, const sl::FrameT
 extern "C" decltype(&slDLSSSetOptions) Real_slDLSSSetOptions = nullptr;
 extern "C" sl::Result Hooked_slDLSSSetOptions(const sl::ViewportHandle& viewport, const sl::DLSSOptions& options) {
   sl::DLSSOptions options_copy = options;
-  options_copy.colorBuffersHDR = sl::Boolean::eTrue;
-  options_copy.useAutoExposure = sl::Boolean::eTrue;
+  if (override_dlss_set_options != nullptr) {
+    override_dlss_set_options(viewport, options_copy);
+  } else {
+    options_copy.colorBuffersHDR = sl::Boolean::eTrue;
+    options_copy.useAutoExposure = sl::Boolean::eTrue;
+  }
 
   return Real_slDLSSSetOptions(viewport, options_copy);
 }

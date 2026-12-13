@@ -23,6 +23,7 @@ static bool attached = false;
 
 std::string streamline_interposer_file_path;
 std::string nvngx_dlss_file_path;
+bool hook_nvngx_dlss = true;
 
 static decltype(&GetModuleHandleA) real_GetModuleHandleA = nullptr;
 static HMODULE WINAPI HookGetModuleHandleA(LPCSTR lpModuleName) {
@@ -56,13 +57,6 @@ static HMODULE WINAPI HookLoadLibraryA(LPCSTR lpLibFileName) {
   if (lpLibFileName == nullptr || ret == nullptr) return ret;
   utils::log::d("HookLoadLibraryA: ", lpLibFileName);
   return ret;
-
-  if (std::filesystem::path(lpLibFileName).filename() == "sl.interposer.dll") {
-    utils::vtable::Hook(ret, streamline::v2::INTERPOSER_HOOKS);
-  } else if (std::filesystem::path(lpLibFileName).filename() == "nvngx_dlss.dll") {
-    utils::vtable::Hook(ret, dlss::nvngx::DLSS_HOOKS);
-  }
-  return ret;
 }
 
 static decltype(&LoadLibraryExA) real_LoadLibraryExA = nullptr;
@@ -71,14 +65,6 @@ static HMODULE WINAPI HookLoadLibraryExA(LPCSTR lpLibFileName, HANDLE hFile, DWO
   if (lpLibFileName == nullptr || ret == nullptr) return ret;
 
   utils::log::d("HookLoadLibraryExA: ", lpLibFileName);
-  return ret;
-
-  if (std::filesystem::path(lpLibFileName).filename() == "sl.interposer.dll") {
-    utils::vtable::Hook(ret, streamline::v2::INTERPOSER_HOOKS);
-  } else if (std::filesystem::path(lpLibFileName).filename() == "nvngx_dlss.dll") {
-    utils::vtable::Hook(ret, dlss::nvngx::DLSS_HOOKS);
-  }
-
   return ret;
 }
 
@@ -98,13 +84,6 @@ static HMODULE WINAPI HookLoadLibraryW(LPCWSTR lpLibFileName) {
 
   utils::log::d("HookLoadLibraryW: ", lpLibFileNameStr);
   return ret;
-  if (std::filesystem::path(lpLibFileNameStr).filename() == "sl.interposer.dll") {
-    utils::vtable::Hook(ret, streamline::v2::INTERPOSER_HOOKS);
-  } else if (std::filesystem::path(lpLibFileNameStr).filename() == "nvngx_dlss.dll") {
-    utils::vtable::Hook(ret, dlss::nvngx::DLSS_HOOKS);
-  }
-
-  return ret;
 }
 
 static decltype(&LoadLibraryExW) real_LoadLibraryExW = nullptr;
@@ -123,21 +102,12 @@ static HMODULE WINAPI HookLoadLibraryExW(LPCWSTR lpLibFileName, HANDLE hFile, DW
 
   utils::log::d("HookLoadLibraryExW: ", lpLibFileNameStr);
   return ret;
-  if (std::filesystem::path(lpLibFileNameStr).filename() == "sl.interposer.dll") {
-    utils::vtable::Hook(ret, streamline::v2::INTERPOSER_HOOKS);
-  } else if (std::filesystem::path(lpLibFileNameStr).filename() == "nvngx_dlss.dll") {
-    utils::vtable::Hook(ret, dlss::nvngx::DLSS_HOOKS);
-  }
-
-  return ret;
 }
 
-static void Use(DWORD fdw_reason) {
+static bool Use(DWORD fdw_reason) {
   switch (fdw_reason) {
     case DLL_PROCESS_ATTACH:
-      if (internal::attached) return;
-      internal::attached = true;
-      utils::log::i("utils::dlss_hook attached.");
+      if (internal::attached) return true;
 
       {
 #ifndef NDEBUG
@@ -148,29 +118,42 @@ static void Use(DWORD fdw_reason) {
         // renodx::utils::iat_hook::PatchIAT("kernel32.dll", (void*)&LoadLibraryExW, (void*)&HookLoadLibraryExW, (void**)&real_LoadLibraryExW, "LoadLibraryExW");
 #endif
         auto* sl_interposer = utils::platform::FindModule(streamline_interposer_file_path);
+        bool streamline_hooked = false;
         if (sl_interposer != nullptr) {
-          utils::vtable::Hook(sl_interposer, streamline::v2::INTERPOSER_HOOKS);
-          reshade::register_event<reshade::addon_event::init_device>(streamline::v2::OnInitDevice);
-          reshade::register_event<reshade::addon_event::destroy_device>(streamline::v2::OnDestroyDevice);
-          reshade::register_event<reshade::addon_event::init_command_queue>(streamline::v2::OnInitCommandQueue);
-          reshade::register_event<reshade::addon_event::destroy_command_queue>(streamline::v2::OnDestroyCommandQueue);
-          reshade::register_event<reshade::addon_event::init_command_list>(streamline::v2::OnInitCommandList);
-          reshade::register_event<reshade::addon_event::destroy_command_list>(streamline::v2::OnDestroyCommandList);
+          streamline_hooked = utils::vtable::Hook(
+              sl_interposer,
+              streamline::v2::INTERPOSER_HOOKS);
+          if (streamline_hooked) {
+            reshade::register_event<reshade::addon_event::init_device>(streamline::v2::OnInitDevice);
+            reshade::register_event<reshade::addon_event::destroy_device>(streamline::v2::OnDestroyDevice);
+            reshade::register_event<reshade::addon_event::init_command_queue>(streamline::v2::OnInitCommandQueue);
+            reshade::register_event<reshade::addon_event::destroy_command_queue>(streamline::v2::OnDestroyCommandQueue);
+            reshade::register_event<reshade::addon_event::init_command_list>(streamline::v2::OnInitCommandList);
+            reshade::register_event<reshade::addon_event::destroy_command_list>(streamline::v2::OnDestroyCommandList);
+          }
         } else {
           utils::log::w("Streamline interposer not found: ", streamline_interposer_file_path.c_str());
         }
-        auto* nvngx_dlss = utils::platform::FindModule(nvngx_dlss_file_path);
-        if (nvngx_dlss != nullptr) {
-          utils::vtable::Hook(nvngx_dlss, dlss::nvngx::DLSS_HOOKS);
-        } else {
-          utils::log::w("NVNGX DLSS not found: ", nvngx_dlss_file_path.c_str());
+        bool nvngx_hooked = false;
+        if (hook_nvngx_dlss) {
+          auto* nvngx_dlss = utils::platform::FindModule(nvngx_dlss_file_path);
+          if (nvngx_dlss != nullptr) {
+            nvngx_hooked = utils::vtable::Hook(
+                nvngx_dlss,
+                dlss::nvngx::DLSS_HOOKS);
+          } else {
+            utils::log::w("NVNGX DLSS not found: ", nvngx_dlss_file_path.c_str());
+          }
         }
+        internal::attached = streamline_hooked || nvngx_hooked;
+        if (internal::attached) {
+          utils::log::i("utils::dlss_hook attached.");
+        }
+        return internal::attached;
       }
 
-      break;
-
     case DLL_PROCESS_DETACH:
-      if (!internal::attached) return;
+      if (!internal::attached) return true;
       internal::attached = false;
       reshade::unregister_event<reshade::addon_event::init_device>(streamline::v2::OnInitDevice);
       reshade::unregister_event<reshade::addon_event::destroy_device>(streamline::v2::OnDestroyDevice);
@@ -178,12 +161,23 @@ static void Use(DWORD fdw_reason) {
       reshade::unregister_event<reshade::addon_event::destroy_command_queue>(streamline::v2::OnDestroyCommandQueue);
       reshade::unregister_event<reshade::addon_event::init_command_list>(streamline::v2::OnInitCommandList);
       reshade::unregister_event<reshade::addon_event::destroy_command_list>(streamline::v2::OnDestroyCommandList);
-      // utils::vtable::Unhook(streamline_interposer_file_path.c_str(), streamline::v2::INTERPOSER_HOOKS);
-      // utils::vtable::Unhook(nvngx_dlss_file_path.c_str(), dlss::nvngx::DLSS_HOOKS);
-      // internal::attached = false;
-      break;
+      if (auto* sl_interposer = utils::platform::FindModule(
+              streamline_interposer_file_path);
+          sl_interposer != nullptr) {
+        utils::vtable::Unhook(
+            sl_interposer,
+            streamline::v2::INTERPOSER_HOOKS);
+      }
+      if (hook_nvngx_dlss) {
+        if (auto* nvngx_dlss = utils::platform::FindModule(
+                nvngx_dlss_file_path);
+            nvngx_dlss != nullptr) {
+          utils::vtable::Unhook(nvngx_dlss, dlss::nvngx::DLSS_HOOKS);
+        }
+      }
+      return true;
     default:
-      break;
+      return false;
   }
 }
 
