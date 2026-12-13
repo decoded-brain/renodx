@@ -167,7 +167,7 @@ std::optional<reshade::api::color_space> current_color_space = std::nullopt;
 std::optional<bool> sdr_color_space_supported = std::nullopt;
 std::optional<bool> hdr10_color_space_supported = std::nullopt;
 reshade::api::swapchain* tracked_swapchain = nullptr;
-std::uintptr_t tracked_swapchain_native = 0u;
+std::uint64_t tracked_swapchain_native = 0u;
 std::uintptr_t tracked_swapchain_hwnd = 0u;
 std::vector<std::uint64_t> primary_back_buffer_handles;
 reshade::api::device* runtime_replacement_device = nullptr;
@@ -208,7 +208,7 @@ struct PendingCarrierResourceCleanup {
   std::uint64_t generation = 0u;
   std::uint64_t revoke_epoch = 0u;
   reshade::api::device* device = nullptr;
-  std::uintptr_t native_device_identity = 0u;
+  std::uint64_t native_device_identity = 0u;
   reshade::api::resource resource = {0u};
   reshade::api::resource clone_resource = {0u};
   reshade::api::resource_desc original_desc = {};
@@ -232,8 +232,8 @@ struct CarrierDescriptorTransaction {
   std::uint64_t generation = 0u;
   std::uint64_t revoke_epoch = 0u;
   std::uintptr_t swapchain_identity = 0u;
-  std::uintptr_t swapchain_native = 0u;
-  std::uintptr_t native_device_identity = 0u;
+  std::uint64_t swapchain_native = 0u;
+  std::uint64_t native_device_identity = 0u;
   std::uint32_t width = 0u;
   std::uint32_t height = 0u;
   reshade::api::device* device = nullptr;
@@ -255,7 +255,7 @@ struct CarrierDescriptorTransaction {
 
 struct CarrierResourceActivity {
   reshade::api::device* device = nullptr;
-  std::uintptr_t native_device_identity = 0u;
+  std::uint64_t native_device_identity = 0u;
   reshade::api::resource resource = {0u};
   reshade::api::resource_desc desc = {};
   reshade::api::resource_usage initial_state =
