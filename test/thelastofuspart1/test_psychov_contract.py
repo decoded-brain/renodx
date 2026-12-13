@@ -748,7 +748,7 @@ def test_wcg_route_probe_is_observational_and_bounded() -> None:
     assert "TLOU WCG probe candidate:" in ADDON
     assert "TLOU WCG probe view:" in ADDON
     assert "TLOU WCG probe device:" in ADDON
-    assert "reinterpret_cast<uintptr_t>(device->get_native())" in ADDON
+    assert ADDON.count("<< device->get_native()") == 4
     assert "MAX_WCG_PROBE_CANDIDATES = 512u" in ADDON
     assert "MAX_WCG_PROBE_VIEW_SIGNATURES = 8u" in ADDON
     assert "wcg_probe_limit_logged.exchange(" in ADDON

@@ -448,7 +448,7 @@ void LogWcgProbeCandidate(
     const WcgProbeCandidate& candidate) {
   std::ostringstream message;
   message << "TLOU WCG probe candidate: device=0x" << std::hex
-          << reinterpret_cast<uintptr_t>(device->get_native()) << std::dec
+          << device->get_native() << std::dec
           << " ordinal=" << candidate.ordinal
           << " resource=0x" << std::hex << resource.handle << std::dec
           << " format="
@@ -599,7 +599,7 @@ bool OnCreateWcgProbeResourceView(
   }
   std::ostringstream message;
   message << "TLOU WCG probe view: device=0x" << std::hex
-          << reinterpret_cast<uintptr_t>(device->get_native()) << std::dec
+          << device->get_native() << std::dec
           << " ordinal=" << ordinal
           << " resource=0x" << std::hex << resource.handle
           << " usage=0x" << static_cast<uint32_t>(usage) << std::dec
@@ -639,7 +639,7 @@ void MarkWcgProbeRole(
   }
   std::ostringstream message;
   message << "TLOU WCG probe role: device=0x" << std::hex
-          << reinterpret_cast<uintptr_t>(device->get_native()) << std::dec
+          << device->get_native() << std::dec
           << " role=" << role_name
           << " ordinal=" << ordinal
           << " resource=0x" << std::hex << resource.handle;
@@ -658,7 +658,7 @@ void OnInitWcgProbeDevice(reshade::api::device* device) {
     data->device = device;
     std::ostringstream message;
     message << "TLOU WCG probe device: device=0x" << std::hex
-            << reinterpret_cast<uintptr_t>(device->get_native());
+            << device->get_native();
     reshade::log::message(reshade::log::level::info, message.str().c_str());
   }
 }
