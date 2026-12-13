@@ -3,6 +3,33 @@
 #include "./include/aces.hlsl"
 #include "./shared.h"
 
+// The modern Eternal ABI intentionally removed legacy creative controls.
+// Keep the untouched compatibility helpers neutral when they are compiled as
+// part of this shared source file.
+#ifndef RENODX_TONE_MAP_BLOWOUT
+#define RENODX_TONE_MAP_BLOWOUT 0.f
+#endif
+#ifndef RENODX_TONE_MAP_FLARE
+#define RENODX_TONE_MAP_FLARE 0.f
+#endif
+#ifndef CUSTOM_COLOR_GRADE_HUE_SHIFT
+#define CUSTOM_COLOR_GRADE_HUE_SHIFT 0.f
+#endif
+
+#if defined(DOOM_ETERNAL_TONEMAP_VARIANT)
+#if DOOM_ETERNAL_TONEMAP_VARIANT == 1
+#include "../../shaders/tonemap/psychov/test17.hlsl"
+#elif DOOM_ETERNAL_TONEMAP_VARIANT == 2
+#include "../../shaders/tonemap/psychov/test22.hlsl"
+#elif DOOM_ETERNAL_TONEMAP_VARIANT == 3
+#include "./psychov_test24.hlsli"
+#elif DOOM_ETERNAL_TONEMAP_VARIANT == 4
+#include "./psychov_test25.hlsli"
+#elif DOOM_ETERNAL_TONEMAP_VARIANT == 5
+#include "./psychov_test30.hlsli"
+#endif
+#endif
+
 float3 ChrominanceOKLab(float3 incorrect_color,
                         float3 reference_color,
                         float strength = 1.f,
@@ -450,3 +477,258 @@ float3 GammaCorrectHuePreserving(float3 incorrect_color) {
 
   return result;
 }
+
+#if defined(DOOM_ETERNAL_TONEMAP_VARIANT) && DOOM_ETERNAL_TONEMAP_VARIANT != 0 && DOOM_ETERNAL_TONEMAP_VARIANT != 7
+
+// These fallbacks keep standalone shader compilation useful while the host ABI
+// is being migrated. Production builds provide all three values through the
+// Eternal push-constant contract.
+#ifndef RENODX_PSYCHOV_CONE_RESPONSE
+#define RENODX_PSYCHOV_CONE_RESPONSE 1.f
+#endif
+#ifndef RENODX_PSYCHOV_EXPOSURE_MATCH
+#define RENODX_PSYCHOV_EXPOSURE_MATCH 1.f
+#endif
+#ifndef RENODX_PSYCHOV_VANILLA_SLOPE
+#define RENODX_PSYCHOV_VANILLA_SLOPE 1.f
+#endif
+
+#if DOOM_ETERNAL_TONEMAP_VARIANT >= 1 && DOOM_ETERNAL_TONEMAP_VARIANT <= 5
+float3 DoomEternalApplyHighlightSaturation(float3 bt709, float peak_relative) {
+  if (RENODX_TONE_MAP_HIGHLIGHT_SATURATION == 1.f) return bt709;
+
+  const float luminance = max(renodx::color::y::from::BT709(bt709), 0.f);
+  const float weight = smoothstep(
+      1.f,
+      max(peak_relative, 1.000001f),
+      luminance);
+  const float3 adjusted = renodx::color::grade::Saturation(
+      bt709,
+      RENODX_TONE_MAP_HIGHLIGHT_SATURATION);
+  return lerp(bt709, adjusted, weight);
+}
+#endif
+
+#if DOOM_ETERNAL_TONEMAP_VARIANT == 6
+// RenoDRT is intentionally allowed to define the midtones and highlight
+// shoulder, but Eternal's native HDR curve owns the desired black and shadow
+// density. Match only display luminance below the established 18-nit anchor;
+// a uniform BT.2020 RGB scale preserves the mapper's hue and saturation.
+float3 DoomEternalMatchNativeShadows(
+    float3 display_bt2020_nits,
+    float3 neutral_display_bt2020_nits,
+    float3 native_bt2020_nits) {
+  if (any(isnan(neutral_display_bt2020_nits))
+      || any(isinf(neutral_display_bt2020_nits))
+      || any(isnan(native_bt2020_nits))
+      || any(isinf(native_bt2020_nits))) {
+    return display_bt2020_nits;
+  }
+  const float neutral_luminance_nits = max(
+      renodx::color::y::from::BT2020(neutral_display_bt2020_nits),
+      0.f);
+  const float native_luminance_nits = max(
+      renodx::color::y::from::BT2020(native_bt2020_nits),
+      0.f);
+  if (neutral_luminance_nits <= 0.000001f) {
+    return display_bt2020_nits;
+  }
+
+  // 4.5 nits is two stops below the 18-nit neutral anchor. The correction is
+  // fully native in that lower range and fades smoothly to exact RenoDRT by
+  // the anchor, leaving diffuse white, highlights, and the selected peak
+  // untouched. Derive the gain from a neutral RenoDRT evaluation so Exposure,
+  // Shadows, Contrast, and the other user controls retain their full response.
+  // Never lift a value that neutral RenoDRT already renders darker.
+  const float native_shadow_weight = 1.f - smoothstep(
+      4.5f,
+      18.f,
+      native_luminance_nits);
+  const float native_shadow_gain = min(
+      native_luminance_nits / neutral_luminance_nits,
+      1.f);
+  return display_bt2020_nits
+         * lerp(1.f, native_shadow_gain, native_shadow_weight);
+}
+#endif
+
+// Maps the native 40^3 LUT's proven linear-light BT.709 source signal to the
+// native LUT payload: positive linear BT.2020 in absolute nits. Every caller is
+// compiled with exactly one DOOM_ETERNAL_TONEMAP_VARIANT; this function does not
+// contain a runtime algorithm switch.
+float3 DoomEternalToneMapLut(
+    float3 linear_bt709,
+    float3 vanilla_reference,
+    float3 native_display_bt2020_nits) {
+  const float game_nits = max(RENODX_DIFFUSE_WHITE_NITS, 1.f);
+  const float peak_relative = max(RENODX_PEAK_WHITE_NITS / game_nits, 1.f);
+  float3 display_bt709;
+#if DOOM_ETERNAL_TONEMAP_VARIANT == 6
+  float3 neutral_display_bt709;
+#endif
+
+#if DOOM_ETERNAL_TONEMAP_VARIANT >= 1 && DOOM_ETERNAL_TONEMAP_VARIANT <= 5
+  const float cone_response = max(RENODX_PSYCHOV_CONE_RESPONSE, 0.f)
+                              * lerp(
+                                  1.f,
+                                  vanilla_reference.z,
+                                  saturate(RENODX_PSYCHOV_VANILLA_SLOPE));
+
+#if DOOM_ETERNAL_TONEMAP_VARIANT == 1
+  display_bt709 = renodx::tonemap::psychov::psychotm_test17(
+      linear_bt709, peak_relative,
+      RENODX_TONE_MAP_EXPOSURE,
+      RENODX_TONE_MAP_HIGHLIGHTS,
+      RENODX_TONE_MAP_SHADOWS,
+      RENODX_TONE_MAP_CONTRAST,
+      RENODX_TONE_MAP_SATURATION,
+      1.f, 100.f, 1.f, 1.f, 0,
+      cone_response,
+      vanilla_reference.x.xxx,
+      vanilla_reference.y.xxx,
+      1.f, 1, 1.f);
+#elif DOOM_ETERNAL_TONEMAP_VARIANT == 2
+  display_bt709 = renodx::tonemap::psychov::psychotm_test22(
+      linear_bt709, peak_relative,
+      RENODX_TONE_MAP_EXPOSURE,
+      RENODX_TONE_MAP_HIGHLIGHTS,
+      RENODX_TONE_MAP_SHADOWS,
+      RENODX_TONE_MAP_CONTRAST,
+      RENODX_TONE_MAP_SATURATION,
+      1.f, 100.f, 1.f, 1.f, 0,
+      cone_response,
+      vanilla_reference.x.xxx,
+      vanilla_reference.y.xxx,
+      1.f, 1, 1.f, 1.f);
+#elif DOOM_ETERNAL_TONEMAP_VARIANT == 3
+  display_bt709 = renodx::tonemap::psychov::psychotm_test24(
+      linear_bt709, peak_relative,
+      RENODX_TONE_MAP_EXPOSURE,
+      RENODX_TONE_MAP_HIGHLIGHTS,
+      RENODX_TONE_MAP_SHADOWS,
+      RENODX_TONE_MAP_CONTRAST,
+      RENODX_TONE_MAP_SATURATION,
+      1.f, 100.f, 1.f, 1.f, 0,
+      cone_response,
+      vanilla_reference.x.xxx,
+      vanilla_reference.y.xxx,
+      1.f, 1, 1.f, 1.f,
+      RENODX_TONE_MAP_HIGHLIGHT_SATURATION,
+      0.f);
+#elif DOOM_ETERNAL_TONEMAP_VARIANT == 4
+  display_bt709 = renodx::tonemap::psychov::psychotm_test25(
+      linear_bt709, peak_relative,
+      RENODX_TONE_MAP_EXPOSURE,
+      RENODX_TONE_MAP_HIGHLIGHTS,
+      RENODX_TONE_MAP_SHADOWS,
+      RENODX_TONE_MAP_CONTRAST,
+      RENODX_TONE_MAP_SATURATION,
+      1.f, 100.f, 1.f, 1.f, 0,
+      cone_response,
+      vanilla_reference.x.xxx,
+      vanilla_reference.y.xxx,
+      1.f, 1, 1.f, 0.f);
+#elif DOOM_ETERNAL_TONEMAP_VARIANT == 5
+  // PsychoV-30 defines zero as its automatic-compression sentinel. Keep the
+  // final argument explicit so future defaults cannot silently alter it.
+  display_bt709 = renodx::tonemap::psychov::psychotm_test30(
+      linear_bt709, peak_relative,
+      RENODX_TONE_MAP_EXPOSURE,
+      RENODX_TONE_MAP_HIGHLIGHTS,
+      RENODX_TONE_MAP_SHADOWS,
+      RENODX_TONE_MAP_CONTRAST,
+      RENODX_TONE_MAP_SATURATION,
+      1.f, 100.f, 1.f, 1.f, 0,
+      cone_response,
+      vanilla_reference.x.xxx,
+      vanilla_reference.y.xxx,
+      1.f, 1, 1.f,
+      0.f);
+#endif
+
+  display_bt709 = DoomEternalApplyHighlightSaturation(
+      display_bt709,
+      peak_relative);
+#elif DOOM_ETERNAL_TONEMAP_VARIANT == 6
+  renodx::tonemap::renodrt::Config config =
+      renodx::tonemap::renodrt::config::Create();
+  config.nits_peak = RENODX_PEAK_WHITE_NITS;
+  config.mid_gray_value = 0.18f;
+  // Eternal's captured native/PsychoV exposure anchor is 18 nits. The former
+  // 0.18 * Game mapping placed neutral gray at 36.54 nits for the 203-nit
+  // default and produced the observed milky midtones. Preserve Game Brightness
+  // as a relative control around its 203-nit neutral point without moving the
+  // default away from the native anchor.
+  config.mid_gray_nits = 18.f * game_nits / 203.f;
+  config.exposure = RENODX_TONE_MAP_EXPOSURE;
+  config.highlights = RENODX_TONE_MAP_HIGHLIGHTS;
+  config.shadows = RENODX_TONE_MAP_SHADOWS;
+  config.contrast = RENODX_TONE_MAP_CONTRAST;
+  config.saturation = RENODX_TONE_MAP_SATURATION;
+  config.dechroma = 0.f;
+  config.blowout = -(RENODX_TONE_MAP_HIGHLIGHT_SATURATION - 1.f);
+  config.flare = 0.f;
+  config.hue_correction_strength = 1.f;
+  config.tone_map_method = RENODX_RENO_DRT_TONE_MAP_METHOD;
+  config.working_color_space =
+      renodx::color::convert::COLOR_SPACE_BT709;
+  config.clamp_color_space =
+      renodx::color::convert::COLOR_SPACE_BT2020;
+  config.clamp_peak =
+      renodx::color::convert::COLOR_SPACE_BT2020;
+  config.scaling_method =
+      renodx::tonemap::renodrt::config::scaling_method::LUMINANCE;
+  display_bt709 = renodx::tonemap::renodrt::BT709(linear_bt709, config);
+
+  // The neutral evaluation exists only to derive Eternal's shadow-density
+  // correction. Fix its mid-gray at the 203/18 default as well as its creative
+  // controls; otherwise Game Brightness would cancel out of native/neutral in
+  // the fully matched shadows. The actual mapper output above still owns every
+  // user control.
+  renodx::tonemap::renodrt::Config neutral_config = config;
+  neutral_config.mid_gray_nits = 18.f;
+  neutral_config.exposure = 1.f;
+  neutral_config.highlights = 1.f;
+  neutral_config.shadows = 1.f;
+  neutral_config.contrast = 1.f;
+  neutral_config.saturation = 1.f;
+  neutral_config.blowout = 0.f;
+  neutral_display_bt709 = renodx::tonemap::renodrt::BT709(
+      linear_bt709,
+      neutral_config);
+#else
+#error DOOM_ETERNAL_TONEMAP_VARIANT must be in the range 0..6
+#endif
+
+  float3 display_bt2020 = renodx::color::bt2020::from::BT709(
+      renodx::math::ZeroNaN(display_bt709));
+  display_bt2020 = max(display_bt2020, 0.f.xxx);
+  // Sanitize non-finite stress inputs without imposing a visible per-channel
+  // peak clamp; the final scene soft gate owns the display-peak constraint.
+  display_bt2020 = min(display_bt2020, (peak_relative * 65536.f).xxx);
+#if DOOM_ETERNAL_TONEMAP_VARIANT == 6
+  float3 neutral_display_bt2020 = renodx::color::bt2020::from::BT709(
+      renodx::math::ZeroNaN(neutral_display_bt709));
+  neutral_display_bt2020 = max(neutral_display_bt2020, 0.f.xxx);
+  neutral_display_bt2020 = min(
+      neutral_display_bt2020,
+      (peak_relative * 65536.f).xxx);
+  // RenoDRT's display-linear contract is 1.0 == 100 nits. Because nits_peak
+  // and mid_gray_nits above are absolute, this scale maps both selected peak
+  // and Game Brightness back into the native LUT's absolute-nits payload.
+  const float output_nits_per_unit = 100.f;
+#else
+  // PsychoV outputs are reference-white-relative and therefore scale by Game.
+  const float output_nits_per_unit = game_nits;
+#endif
+  float3 display_bt2020_nits = display_bt2020 * output_nits_per_unit;
+#if DOOM_ETERNAL_TONEMAP_VARIANT == 6
+  display_bt2020_nits = DoomEternalMatchNativeShadows(
+      display_bt2020_nits,
+      neutral_display_bt2020 * output_nits_per_unit,
+      native_display_bt2020_nits);
+#endif
+  return display_bt2020_nits;
+}
+
+#endif  // custom Eternal LUT variant

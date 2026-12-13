@@ -184,7 +184,12 @@ void main() {
   _235 = vec4(_266.x, _266.y, _266.z, _235.w);
 
   // Special handling for intro, before final shader is spawned
-  if (!CUSTOM_OUTPUT_SHADER_DRAWN) {
+  // Intro/boot material is its own output path. The add-on resets the
+  // per-frame scene flag on Present and enables this replacement only on a
+  // captured native-HDR swapchain, so never infer output ownership from a
+  // sticky process-lifetime flag.
+  if (RENODX_NATIVE_HDR_ACTIVE != 0.f
+      && RENODX_SCENE_PATH_ACTIVE == 0.f) {
     _235.rgb = renodx::color::srgb::DecodeSafe(_235.rgb);
     _235 = saturate(_235);
     _235.xyz = renodx::color::correct::GammaSafe(_235.xyz);

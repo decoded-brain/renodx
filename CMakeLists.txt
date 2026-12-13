@@ -340,6 +340,12 @@ function(build_shader_target ADDON ADDON_PATH)
       # The inspected DOOM build creates a Vulkan 1.1 device, whose shader
       # environment accepts at most SPIR-V 1.3. Slang otherwise emits 1.5.
       set(SLANG_SPIRV_TARGET_FLAGS -profile glsl_450+spirv_1_3)
+    elseif(ADDON STREQUAL "doom-eternal")
+      # The inspected DOOM Eternal build creates a Vulkan 1.1 device. Its
+      # color-grade compute shader also uses subgroup shuffle operations.
+      set(SLANG_SPIRV_TARGET_FLAGS
+          -profile glsl_450+spirv_1_3+spvGroupNonUniform+spvGroupNonUniformShuffle
+          -restrictive-capability-check)
     endif()
 
     if(SHADER_TARGET AND (SHADER_HASH OR SHADER_NAME))
@@ -361,6 +367,34 @@ function(build_shader_target ADDON ADDON_PATH)
           set(SPIRV_COMPILE_COMMAND
             ${SHADER_COMPILER} ${FILE} -stage ${SHADER_STAGE} ${SHADER_FLAGS} -target spirv ${SLANG_SPIRV_TARGET_FLAGS} -o ${EMBED_FOLDER}/${SHADER_NAME}.spv)
           add_stage_spirv_shader(${SHADER_NAME})
+        endif()
+
+        if(ADDON STREQUAL "doom-eternal"
+           AND SHADER_HASH STREQUAL "0x7EAD74D2")
+          set(DOOM_ETERNAL_TONEMAP_VARIANT_STEMS
+              tonemapper_psychov17
+              tonemapper_psychov22
+              tonemapper_psychov24
+              tonemapper_psychov25
+              tonemapper_psychov30
+              tonemapper_renodrt
+              tonemapper_sdr_extended)
+          foreach(DOOM_ETERNAL_TONEMAP_VARIANT RANGE 1 7)
+            math(EXPR DOOM_ETERNAL_TONEMAP_VARIANT_INDEX
+                 "${DOOM_ETERNAL_TONEMAP_VARIANT} - 1")
+            list(GET DOOM_ETERNAL_TONEMAP_VARIANT_STEMS
+                 ${DOOM_ETERNAL_TONEMAP_VARIANT_INDEX}
+                 DOOM_ETERNAL_TONEMAP_VARIANT_STEM)
+            set(SPIRV_COMPILE_COMMAND
+              ${SHADER_COMPILER} ${FILE}
+              -stage ${SHADER_STAGE}
+              ${SHADER_FLAGS}
+              -D DOOM_ETERNAL_TONEMAP_VARIANT=${DOOM_ETERNAL_TONEMAP_VARIANT}
+              -target spirv
+              ${SLANG_SPIRV_TARGET_FLAGS}
+              -o ${EMBED_FOLDER}/${DOOM_ETERNAL_TONEMAP_VARIANT_STEM}.spv)
+            add_stage_spirv_shader(${DOOM_ETERNAL_TONEMAP_VARIANT_STEM})
+          endforeach()
         endif()
       else()
         string(SUBSTRING ${SHADER_TARGET} 3 1 SHADER_TARGET_MAJOR)
@@ -702,7 +736,8 @@ foreach(FILE ${ADDON_FILES})
   cmake_path(GET FILE PARENT_PATH ADDON_PATH)
   cmake_path(GET ADDON_PATH FILENAME ADDON) # treat as filename
   if((ADDON MATCHES "^detroitbecomehuman($|-)"
-      OR ADDON MATCHES "^doom2016($|-)")
+      OR ADDON MATCHES "^doom2016($|-)"
+      OR ADDON STREQUAL "doom-eternal")
      AND NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
     message(STATUS "Skipping ${ADDON}: 64-bit only")
     continue()
@@ -737,6 +772,9 @@ foreach(FILE ${ADDON_FILES})
   elseif(ADDON STREQUAL "doom2016-effects")
     find_package(Vulkan REQUIRED)
     target_link_libraries(${ADDON} PRIVATE Vulkan::Vulkan bcrypt)
+  elseif(ADDON STREQUAL "doom-eternal")
+    find_package(Vulkan REQUIRED)
+    target_link_libraries(${ADDON} PRIVATE Vulkan::Vulkan)
   endif()
   #target_compile_definitions(${ADDON} PRIVATE _UNICODE)
   set_target_properties(${ADDON}
@@ -747,7 +785,10 @@ foreach(FILE ${ADDON_FILES})
 endforeach()
 
 if(RENODX_BUILD_TESTS)
-  foreach(RENODX_TEST_SHADER_MOD IN ITEMS detroitbecomehuman doom2016)
+  foreach(RENODX_TEST_SHADER_MOD IN ITEMS
+          detroitbecomehuman
+          doom2016
+          doom-eternal)
     if(TARGET ${RENODX_TEST_SHADER_MOD}-shaders)
       add_dependencies(
         renodx_test_suites

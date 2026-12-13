@@ -61,3 +61,5 @@ add_subdirectory(doom2016)
 if(CMAKE_SIZEOF_VOID_P EQUAL 8)
   add_subdirectory(doom2016-effects)
 endif()
+
+add_subdirectory(doom-eternal)

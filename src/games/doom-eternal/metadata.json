@@ -2,13 +2,46 @@
   "$schema": "https://cdn.jsdelivr.net/gh/clshortfuse/renodx/renodx-metadata-schema.json",
   "id": "doom-eternal",
   "title": "DOOM Eternal",
+  "variant": "Retail Vulkan (Shader-Contract Gated)",
   "maintainers": [
     "Ritsu"
   ],
+  "summary": "Experimental native-HDR tone mapping and color grading for DOOMEternalx64vk.exe, gated by captured shader and Vulkan contracts.",
+  "tags": [
+    "HDR",
+    "HDR10",
+    "Vulkan"
+  ],
+  "status": "experimental",
+  "version": "0.2.0-dev.1",
   "notes": [
-    "Requires ReShade Vulkan; broken since the launcher update"
+    "Runtime identity is name-only DOOMEternalx64vk.exe; other retail builds load the addon, while captured shader CRC, byte-size, layout and native-HDR contracts decide compatibility per pass.",
+    "Inspected build evidence, not a runtime allowlist: size 77207984 bytes; SHA-256 69DC13E88D1C19133EAD7950DC64EBCBD4A5A3F6BD6F9C336EBFFE56DF6A1C11.",
+    "Core native-HDR gameplay, controls and the original seven tone-map selections passed guarded Release runtime acceptance on the inspected build, while the broader compatibility matrix and other retail builds remain experimental.",
+    "SDR Extended uses the game's live SDR grade in native HDR and extends highlights from the scene signal before its filmic curve. Game, Peak and UI brightness remain adjustable.",
+    "Native HDR must be enabled with r_hdrDisplay \"1\"; SDR output fails open to the original game pipelines.",
+    "Expected ReShade range is >=6.8.0 <6.9.0; the Present From Compute and DLSS compatibility matrix remains unverified.",
+    "DevKit/MCP verified a 40x40x40 RGBA16F native LUT, a full-resolution R11G11B10_FLOAT scene carrier, a separate RGBA8 UI carrier, and direct PQ output into the RGB10A2/ST2084 swapchain.",
+    "Verified runtime targets are LUT 7EAD74D2 (34420 bytes), scene color grade 0EBF1051 (87200 bytes), and final scene/UI/PQ 36EAB036 (50784 bytes). Intro E67752B1 is 8040 bytes but still needs replacement-execution acceptance.",
+    "The LUT, final and provisional intro replacements use a 64-byte RenoDX payload after the game's captured 16-byte native push-constant prefix; push-free color grade keeps its original layout.",
+    "No vkSetHdrMetadataEXT call was observed during capture, so this build preserves native presentation without fabricating static HDR metadata.",
+    "Direct retail executable startup is verified; launcher-to-retail compatibility has not been validated.",
+    "DOOMSandBox64vk.exe, the PC Mod Preview sandbox and other process names are unsupported; an incompatible shader contract in DOOMEternalx64vk.exe fails open to the original game pipeline.",
+    "Auto HDR and NVIDIA RTX HDR must be disabled during native HDR validation.",
+    "PsychoV-25 timing, exact UI white and black floor, subtitles, automap, all loading transitions and every video path remain provisional acceptance areas."
   ],
   "deploy": {
-    "steam_appid": 782330
+    "reshade_version_range": ">=6.8.0 <6.9.0",
+    "game_exe": "DOOMEternalx64vk.exe",
+    "process_name": "DOOMEternalx64vk.exe",
+    "api": "vulkan",
+    "steam_appid": 782330,
+    "architecture": [
+      "x64"
+    ],
+    "platform": "steam",
+    "detection": {
+      "probe_process_by_name": true
+    }
   }
 }

@@ -2,6 +2,12 @@
 // ACES ToneMap
 #version 450
 
+#ifndef DOOM_ETERNAL_TONEMAP_VARIANT
+// Mode 0 is the literal captured game branch. Production custom modes compile
+// this source separately with DOOM_ETERNAL_TONEMAP_VARIANT set to 1..7.
+#define DOOM_ETERNAL_TONEMAP_VARIANT 0
+#endif
+
 #include "./common.slang"
 
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 8) in;
@@ -94,6 +100,12 @@ uint _164;
 uint _166;
 uint _168;
 uint _170;
+
+#if DOOM_ETERNAL_TONEMAP_VARIANT >= 1 && DOOM_ETERNAL_TONEMAP_VARIANT <= 5
+// The native curve inversion is uniform for the complete LUT rebuild. Resolve
+// it once per 8^3 workgroup instead of repeating it for every texel.
+shared vec3 sPsychoVVanillaReference;
+#endif
 
 vec3 _128(vec3 _127) {
   vec3 _1347 = (_127 * 9.22029018402099609375) - vec3(6.907755374908447265625);
@@ -556,6 +568,102 @@ vec3 _133(vec3 _130, float _131, float _132) {
   return _1464;
 }
 
+#if DOOM_ETERNAL_TONEMAP_VARIANT >= 1 && DOOM_ETERNAL_TONEMAP_VARIANT <= 5
+float DoomEternalEvalVanillaNeutral(
+    float custom_input,
+    float native_min,
+    float native_max) {
+  // `_133` is the captured native ACES LUT curve and returns display-linear
+  // BT.2020 in absolute nits. Express V(x) relative to 100 nits so a neutral
+  // target of 0.18 means 18 nits, matching the PsychoV reference contract.
+  const float3 native_output = _133(
+      custom_input.xxx,
+      native_min,
+      native_max);
+  if (isnan(native_output.x)) return 0.f;
+  if (isinf(native_output.x)) return 655.04f;
+  return max(native_output.x * 0.01f, 0.f);
+}
+
+float3 DoomEternalResolvePsychoVReference(
+    float native_min,
+    float native_max) {
+  const float neutral = 0.18f;
+  float lower_input = 0.f;
+  float upper_input = neutral;
+  float upper_output = DoomEternalEvalVanillaNeutral(
+      upper_input,
+      native_min,
+      native_max);
+
+  // Bound the inversion while still covering sixteen stops above neutral.
+  for (int expansion = 0;
+       expansion < 16 && upper_output < neutral;
+       ++expansion) {
+    upper_input *= 2.f;
+    upper_output = DoomEternalEvalVanillaNeutral(
+        upper_input,
+        native_min,
+        native_max);
+  }
+
+  // Invalid native constants must not poison the cached LUT. The neutral
+  // fallback is deliberately local and does not claim a measured slope.
+  if (upper_output < neutral) return float3(neutral, neutral, 1.f);
+
+  for (int iteration = 0; iteration < 20; ++iteration) {
+    const float middle_input = (lower_input + upper_input) * 0.5f;
+    const float middle_output = DoomEternalEvalVanillaNeutral(
+        middle_input,
+        native_min,
+        native_max);
+    if (middle_output < neutral) {
+      lower_input = middle_input;
+    } else {
+      upper_input = middle_input;
+    }
+  }
+
+  const float reference_input = upper_input;
+  const float reference_output = DoomEternalEvalVanillaNeutral(
+      reference_input,
+      native_min,
+      native_max);
+  float local_log_slope = 1.f;
+  if (RENODX_PSYCHOV_VANILLA_SLOPE > 0.f) {
+    const float delta = max(0.005f, reference_input * 0.01f);
+    const float derivative_lower_input = max(0.f, reference_input - delta);
+    const float derivative_upper_input = reference_input + delta;
+    const float derivative =
+        (DoomEternalEvalVanillaNeutral(
+             derivative_upper_input,
+             native_min,
+             native_max)
+         - DoomEternalEvalVanillaNeutral(
+             derivative_lower_input,
+             native_min,
+             native_max))
+        / max(derivative_upper_input - derivative_lower_input, 0.000001f);
+    const float candidate = reference_input
+                            * max(derivative, 0.f)
+                            / max(reference_output, 0.000001f);
+    if (!isnan(candidate) && !isinf(candidate)) {
+      local_log_slope = max(candidate, 0.f);
+    }
+  }
+
+  const float match_strength = step(0.5f, RENODX_PSYCHOV_EXPOSURE_MATCH);
+  const float psychov_reference_output = reference_output * 100.f
+                                         / max(
+                                             RENODX_DIFFUSE_WHITE_NITS,
+                                             0.000001f);
+  return float3(
+      lerp(neutral, reference_input, match_strength),
+      lerp(neutral, psychov_reference_output, match_strength),
+      local_log_slope);
+}
+#endif
+
 void main() {
   _136 = 2147483648u;
   _138 = 1073741824u;
@@ -579,6 +687,15 @@ void main() {
   float _1533 = _1427._m28;  // exposure?
   float _1537 = _1427._m29;
   ivec3 _1543 = ivec3(gl_GlobalInvocationID);
+#if DOOM_ETERNAL_TONEMAP_VARIANT >= 1 && DOOM_ETERNAL_TONEMAP_VARIANT <= 5
+  if (gl_LocalInvocationIndex == 0u) {
+    sPsychoVVanillaReference = DoomEternalResolvePsychoVReference(
+        _1533,
+        _1537);
+  }
+  barrier();
+  memoryBarrierShared();
+#endif
   int _1549 = int(_1427._m30);
   bool _1557 = _1543.x >= _1549;
   bool _1565;
@@ -600,18 +717,53 @@ void main() {
   vec3 _1577 = vec3(_1543) / vec3(_1427._m30 - 1.0);
   vec3 _1585 = _1577;
   _1577 = _128(_1585);
-  float3 untonemapped = _1577 * 3.5f;  // Match SDR
-  _1577 *= _1427._m31;                 // brightness
+  // Preserve the captured native pre-curve signal exactly. `_128` decodes the
+  // LUT shaper to linear BT.709 and `_m31` is the game's runtime
+  // brightness/exposure scale immediately before its native ACES curve.
+  _1577 *= _1427._m31;
+  float3 untonemapped = _1577;
   vec3 _1594 = _1577;
   float _1596 = _1533;
   float _1598 = _1537;
   vec3 _1593;
-  if (RENODX_TONE_MAP_TYPE) {
-    _1593 = Tonemap(untonemapped.rgb) * RENODX_DIFFUSE_WHITE_NITS;
-  } else {
-    _1593 = _133(_1594, _1596, _1598);
+#if DOOM_ETERNAL_TONEMAP_VARIANT == 0 || DOOM_ETERNAL_TONEMAP_VARIANT == 7
+  // Vanilla/Off uses the byte-equivalent native curve and native LUT domain.
+  _1593 = _133(_1594, _1596, _1598);
+#else
+#if DOOM_ETERNAL_TONEMAP_VARIANT >= 1 && DOOM_ETERNAL_TONEMAP_VARIANT <= 5
+  const float3 vanilla_reference = sPsychoVVanillaReference;
+#else
+  const float3 vanilla_reference = 0.18f.xxx;
+#endif
+#if DOOM_ETERNAL_TONEMAP_VARIANT == 6
+  // Re-evaluate the captured native curve for the exact same pre-curve input.
+  // RenoDRT uses this only for the cached LUT's lower-shadow luminance match.
+  const float3 native_display_bt2020_nits = _133(_1594, _1596, _1598);
+#else
+  const float3 native_display_bt2020_nits = 0.f.xxx;
+#endif
+  _1593 = DoomEternalToneMapLut(
+      untonemapped,
+      vanilla_reference,
+      native_display_bt2020_nits);
+#endif
+
+  // Preserve the captured, otherwise-unused set 0 / binding 1 UBO in SPIR-V
+  // reflection. Vulkan cannot dispatch enough workgroups to reach this ID, so
+  // the native descriptor interface remains live without changing any 40^3
+  // LUT texel.
+  if (all(gl_GlobalInvocationID == uvec3(0xFFFFFFFFu))) {
+    _1593 += _1619._m0[0].xyz;
   }
 
   // _1603.Store(int3(_1543), float4(_1593, 1.0));
-  imageStore(_1603, int3(_1543), float4(_1593, 1.0));
+  // Preserve native RGB for other LUT consumers. Alpha carries the selected
+  // SDR grade's light levels to the push-free scene shader, even on cached frames.
+#if DOOM_ETERNAL_TONEMAP_VARIANT == 7
+  float alpha = _1543.x == 0 ? -max(RENODX_DIFFUSE_WHITE_NITS, 1.f)
+                             : max(RENODX_PEAK_WHITE_NITS, 1.f);
+#else
+  float alpha = 1.f;
+#endif
+  imageStore(_1603, int3(_1543), float4(_1593, alpha));
 }

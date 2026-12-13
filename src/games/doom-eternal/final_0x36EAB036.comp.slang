@@ -167,10 +167,6 @@ vec3 _16(vec3 _15) {
 }
 
 float _24(float _23) {
-  if (RENODX_TONE_MAP_TYPE) {
-    return renodx::color::gamma::DecodeSafe(_23);
-  }
-
   float _147;
   if (_23 <= 0.040449999272823333740234375) {
     _147 = _23 / 12.9200000762939453125;
@@ -317,15 +313,15 @@ void main() {
   vec2 _580 = (vec2(_528.x + _549, _528.y + _554) - vec2(0.5)) / _445._m2.xy;
   vec2 _596 = (vec2(_528.x + _544, _528.y + _559) - vec2(0.5)) / _445._m2.xy;
   vec2 _612 = (vec2(_528.x + _549, _528.y + _559) - vec2(0.5)) / _445._m2.xy;
-  vec4 _629 = _632.Sample(_636, _564.xy);
-  vec4 _652 = _632.Sample(_636, _580.xy);
-  vec4 _667 = _632.Sample(_636, _596.xy);
-  vec4 _682 = _632.Sample(_636, _612.xy);
+  vec4 _629 = _632.SampleLevel(_636, _564.xy, 0.0);
+  vec4 _652 = _632.SampleLevel(_636, _580.xy, 0.0);
+  vec4 _667 = _632.SampleLevel(_636, _596.xy, 0.0);
+  vec4 _682 = _632.SampleLevel(_636, _612.xy, 0.0);
   float _698 = _531.y;
   float _710 = _531.y;
   vec4 _697 = (((_629 * _534) + (_652 * _539)) * _64(_698)) + (((_667 * _534) + (_682 * _539)) * _67(_710));
-  vec3 _723 = mix(_697.xyz, _632.Sample(_636, _473.xy).xyz, _445._m3.zzz);
-  _723 = max(vec3(0.0), _697.xyz);
+  vec3 _723 = mix(_697.xyz, _632.SampleLevel(_636, _473.xy, 0.0).xyz, _445._m3.zzz);
+  _723 = max(vec3(0.0), _723);
   float _752 = _445._m8;
   uint _750 = _21(_752);
   vec4 _1261;
@@ -470,7 +466,7 @@ void main() {
       vec3 _1218 = _16(_1222);
       _723 = mix(_1039, _1218, vec3(_1050));
     }
-    vec4 _1229 = _1230.Sample(_1232, _462.xy);
+    vec4 _1229 = _1230.SampleLevel(_1232, _462.xy, 0.0);
     vec3 _1246 = _1229.xyz;
     vec3 _1249 = _27(_1246);
     _1229 = vec4(_1249.x, _1249.y, _1249.z, _1229.w);
@@ -761,7 +757,26 @@ void main() {
         _723 = _45(_2090, _2091);
       }
     }
-    vec4 _2093 = _1230.Sample(_1232, _462.xy);
+    // The scene carrier is already display-linear BT.2020 in absolute nits.
+    // Apply a hue-preserving soft gate after all native scene effects and
+    // before the independently scaled SDR UI composite.
+    _723 = max(renodx::math::ZeroNaN(_723), 0.0.xxx);
+    const float renodx_peak_nits = max(RENODX_PEAK_WHITE_NITS, 1.0);
+    _723 = min(_723, (renodx_peak_nits * 65536.0).xxx);
+    const float renodx_scene_max = max(_723.x, max(_723.y, _723.z));
+    const float renodx_peak_knee = renodx_peak_nits * 0.9;
+    if (renodx_scene_max > renodx_peak_knee) {
+      const float renodx_overshoot =
+          (renodx_scene_max - renodx_peak_knee)
+          / max(renodx_peak_nits - renodx_peak_knee, 0.000001);
+      const float renodx_compressed_max =
+          renodx_peak_knee
+          + (renodx_peak_nits - renodx_peak_knee)
+                * (1.0 - exp(-renodx_overshoot));
+      _723 *= renodx_compressed_max / renodx_scene_max;
+    }
+
+    vec4 _2093 = _1230.SampleLevel(_1232, _462.xy, 0.0);
     vec3 _2108 = _2093.xyz;
     vec3 _2111 = _27(_2108);
     _2093 = vec4(_2111.x, _2111.y, _2111.z, _2093.w);
