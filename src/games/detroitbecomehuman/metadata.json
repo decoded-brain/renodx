@@ -1,0 +1,56 @@
+{
+  "$schema": "https://cdn.jsdelivr.net/gh/clshortfuse/renodx/renodx-metadata-schema.json",
+  "id": "detroitbecomehuman",
+  "title": "Detroit: Become Human",
+  "summary": "Experimental RenoDX Vulkan HDR, ultrawide, DLAA, and native DOF v2 support for Detroit: Become Human.",
+  "tags": [
+    "HDR",
+    "HDR10",
+    "Vulkan",
+    "Ultrawide",
+    "DLAA",
+    "Depth of Field"
+  ],
+  "status": "experimental",
+  "version": "0.5.0-dev.1",
+  "notes": [
+    "The addon does not gate startup or optional effects on the DetroitBecomeHuman.exe file identity; shader, resource, and pipeline contracts still fail closed when they do not match.",
+    "Vulkan base pinned to RenoDX PR #564 commit 92d6d79ec8103b1aaea44c0085c3a88db723e6d5.",
+    "Requires ReShade 6.8.0 Full Add-On and the game's native Vulkan renderer.",
+    "Adds NVIDIA NGX DLAA at native resolution with a separate HDR-safe sharpening control; the in-game Resolution Scaling setting must be 100%, and reduced render extents fail closed to native TAA.",
+    "Depth of field defaults to Vanilla. The optional Clean and Cinematic styles use full-resolution focus boundaries and preserve the original foreground bokeh. Saved Retinal settings fall back to Cinematic while Retinal is unavailable.",
+    "The addon now embeds the Vulkan/NGX bootstrap. No launcher, separate Vulkan layer, global registration, or Steam launch option is required.",
+    "The first launch configures ADDON.LoadFromDllMain and caches the NGX Vulkan extension requirements; restart once before enabling DLAA.",
+    "Use renodx-detroitbecomehuman.addon64 for HDR Core. The optional renodx-detroitbecomehuman-effects.addon64 adds effects and exposes native motion vectors to compatible consumers on request in Native TAA mode. DLAA also requires the NVIDIA nvngx_dlss.dll runtime.",
+    "Adds an automatic, reversible aspect-ratio override for displays wider than 16:9; 3440x1440 uses its exact 43:18 scene ratio without side bars in the 3D scene.",
+    "The native Scaleform projection setter keeps menu and analysis-counter canvases at their 16:9 size and places the tutorial canvas at the right edge. The analysis reticle uses native Scaleform stage mapping with its normalized screen coordinates preserved; world-space widgets and authored layout properties use their native paths.",
+    "RenoDX Preset Off disables HDR look changes but keeps ultrawide compatibility active. Aspect changes request the game's native display refresh automatically; Auto fills the screen and Vanilla 16:9 restores the original scene layout.",
+    "The ultrawide aspect signature was independently reimplemented from research published by Rose / PCGamingWiki; no trainer binary or Cheat Engine payload is included.",
+    "Fully restart the game after adding, replacing, or removing the addon; live addon unload/reload is not supported.",
+    "Auto HDR and NVIDIA RTX HDR must be disabled. Late chapters remain user-validation for this experimental RC."
+  ],
+  "urls": [
+    {
+      "url": "https://github.com/clshortfuse/renodx/pull/564",
+      "kind": "vulkan-base"
+    },
+    {
+      "url": "https://community.pcgamingwiki.com/files/file/1721-detroit-become-human-ultrawide-multimonitor-mod/",
+      "kind": "ultrawide-reference"
+    }
+  ],
+  "deploy": {
+    "reshade_version_range": ">=6.8.0 <6.9.0",
+    "game_exe": "DetroitBecomeHuman.exe",
+    "process_name": "DetroitBecomeHuman.exe",
+    "api": "vulkan",
+    "steam_appid": 1222140,
+    "architecture": [
+      "x64"
+    ],
+    "platform": "steam",
+    "detection": {
+      "probe_process_by_name": true
+    }
+  }
+}
