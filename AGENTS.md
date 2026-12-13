@@ -26,6 +26,7 @@ Nested `AGENTS.md` files require `chat.useNestedAgentsMdFiles` to be enabled in 
 Project workflow skills live under `.agents/skills/<name>/SKILL.md`. When a request matches one of these domains, read the matching skill before planning or editing:
 
 - `setup-game-mod-dev` - starting or resuming game mod development, DevKit setup, build targets, links, and baseline verification.
+- `operate-renodx-devkit-mcp` - live DevKit MCP connection, device selection, snapshots, draw/shader/resource inspection, clone comparison, and live shader iteration.
 - `swapchain-resource-analysis` - swapchain/output tracing, resource formats, `SwapChainPass`, proxy resources, SDR/HDR output state, and rejecting final-SDR inverse-tonemap approaches.
 - `handle-sdr-tonemap-lut` - shader-side tonemap, hard clip, LUT/color-grade, RenoDRT, PsychoV, and HDR bridge work after target signals are proven.
 - `analysis-graphing` - dark-theme plots, curve comparisons, hue sweeps, LUT statistics, and other analysis figures.
@@ -46,5 +47,3 @@ For human discoverability, `.agents/skills/README.md` summarizes the skills and 
 - Do not introduce named single-use locals that are only passed to the next call or immediately returned; construct the value at the call/return site unless the local is mutated, reused, or materially clarifies the code.
 - For C++ parameters, use pointers for modifiable/out values and `const&` for non-modified inputs that should not be copied; avoid non-const references except established callback/API signatures.
 - Validate changes with the smallest relevant build target or manual verification path.
-
-

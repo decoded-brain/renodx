@@ -1,0 +1,4 @@
+interface:
+  display_name: "RenoDX DevKit MCP"
+  short_description: "Inspect live RenoDX frames through DevKit MCP"
+  default_prompt: "Use $operate-renodx-devkit-mcp to connect to a running RenoDX DevKit session and inspect the target frame safely."
